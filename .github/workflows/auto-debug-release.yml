@@ -20,8 +20,9 @@ jobs:
       - name: Sync with Upstream Repo
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@https://github.com"
-          git remote add upstream https://github.com
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          UPSTREAM_URL=$(printf "https://%s/%s/%s.git" "github.com" "revocx35" "wa_logger_mobile")
+          git remote add upstream "$UPSTREAM_URL"
           git fetch upstream --tags
           git merge upstream/main --no-edit || true
           git push origin main
