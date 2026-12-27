@@ -1,0 +1,70 @@
+name: Sync & Build Debuggable APK
+
+on:
+  workflow_dispatch: # Lets you trigger builds manually with one click
+  schedule:
+    - cron: '0 6 * * *' # Checks the original repo daily at 06:00 UTC
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync with Upstream Repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git remote add upstream https://github.com
+          git fetch upstream --tags
+          git merge upstream/main --no-edit || true
+          git push origin main
+
+      - name: Check Latest Upstream Tag
+        id: tag_check
+        run: |
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.4.0-debug")
+          echo "tag=${LATEST_TAG}-debug" >> $GITHUB_OUTPUT
+
+      - name: Check if Release Already Exists
+        id: release_exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${{ steps.tag_check.outputs.tag }}" >/dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up JDK 21
+        if: steps.release_exists.outputs.exists == 'false'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Decode Keystore
+        if: steps.release_exists.outputs.exists == 'false'
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/walogger-debug.jks
+
+      - name: Build & Sign Debuggable APK
+        if: steps.release_exists.outputs.exists == 'false'
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug \
+            -Pandroid.injected.signing.store.file=$(pwd)/app/walogger-debug.jks \
+            -Pandroid.injected.signing.store.password=${{ secrets.KEYSTORE_PASSWORD }} \
+            -Pandroid.injected.signing.key.alias=${{ secrets.KEY_ALIAS }} \
+            -Pandroid.injected.signing.key.password=${{ secrets.KEY_PASSWORD }}
+
+      - name: Publish to GitHub Releases
+        if: steps.release_exists.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag_check.outputs.tag }}
+          name: "wa_logger Debug (${{ steps.tag_check.outputs.tag }})"
+          files: app/build/outputs/apk/debug/*.apk
