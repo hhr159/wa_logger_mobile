@@ -53,7 +53,9 @@ jobs:
 
       - name: Decode Keystore
         if: steps.release_exists.outputs.exists == 'false'
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/walogger-debug.jks
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > app/walogger-debug.jks
+          keytool -list -keystore app/walogger-debug.jks -storepass "${{ secrets.KEYSTORE_PASSWORD }}"
 
       - name: Build & Sign Debuggable APK
         if: steps.release_exists.outputs.exists == 'false'
